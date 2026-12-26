@@ -188,13 +188,39 @@ export function createOsintRouter(): Router {
     }
   });
 
-  // Person-search and email-identity enrichment are intentionally not exposed.
+  // Cross-site account tracing is not exposed. Email checks are limited to
+  // syntax and public domain mail configuration; no mailbox existence test.
   router.get("/username", (_req, res) =>
     fail(res, 403, "Cross-site personal account tracing is not available.")
   );
-  router.get("/email", (_req, res) =>
-    fail(res, 403, "Personal email identity or exposure tracing is not available.")
-  );
+  router.get("/email", async (req, res) => {
+    const email = value(req, "email").toLowerCase();
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return fail(res, 400, "Provide a valid email address.");
+    }
+    const domain = email.split("@").pop() || "";
+    if (!validDomain(domain)) return fail(res, 400, "Provide a valid public email domain.");
+    try {
+      const [mx, txt] = await Promise.all(["MX", "TXT"].map(async (type) =>
+        fetchJson(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=${type}`)
+      ));
+      const mxData = mx as JsonRecord;
+      const txtData = txt as JsonRecord;
+      const txtAnswers = Array.isArray(txtData.Answer) ? txtData.Answer : [];
+      const textRecords = txtAnswers.map((item) => String((item as JsonRecord).data ?? ""));
+      return res.json({
+        domain,
+        syntaxValid: true,
+        mailDomainConfigured: Array.isArray(mxData.Answer) && mxData.Answer.length > 0,
+        mxRecords: mxData.Answer ?? [],
+        spfPublished: textRecords.some((record) => record.toLowerCase().includes("v=spf1")),
+        dmarcPublished: false,
+        note: "This checks public domain configuration only; it does not verify whether a mailbox exists or identify its owner.",
+      });
+    } catch (error) {
+      return fail(res, 502, error instanceof Error ? error.message : "Email domain check failed.");
+    }
+  });
   router.get("/bin", (_req, res) =>
     fail(res, 501, "Card BIN lookup provider is not configured.")
   );
