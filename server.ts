@@ -237,6 +237,11 @@ function parseAdminIds(raw: unknown): number[] {
 
 const DEFAULT_CHANNELS: ChannelConfig[] = [
   {
+    id: "@HIMAPPS",
+    label: "@HIMAPPS",
+    url: "https://t.me/HIMAPPS",
+  },
+  {
     id: "@geniushackertool",
     label: "@geniushackertool",
     url: "https://t.me/geniushackertool",
@@ -244,7 +249,9 @@ const DEFAULT_CHANNELS: ChannelConfig[] = [
 ];
 
 const savedSettings = loadBotSettings();
-const envAdminIds = parseAdminIds(process.env.ADMIN_TELEGRAM_IDS || "");
+const envAdminIds = parseAdminIds(
+  process.env.ADMIN_TELEGRAM_IDS || process.env.TELEGRAM_ADMIN_ID || ""
+);
 const mergedInitialAdmins = Array.from(
   new Set([...(savedSettings?.adminUserIds ?? []), ...envAdminIds])
 );
@@ -804,35 +811,14 @@ async function handleTelegramMessage(token: string, msg: TelegramMessage): Promi
     return;
   }
 
-  // Legacy /scan <10-digit> handler
-  const stripped = text.replace(/^\/scan(@[A-Za-z0-9_]+)?\s*/i, "");
-  const digits = stripped.replace(/\D/g, "");
-  const targetNumber = digits.length === 12 && digits.startsWith("91")
-    ? digits.slice(2)
-    : digits.length === 10
-      ? digits
-      : "";
-
-  if (!targetNumber) {
-    recordActivity(actor, "Unknown command", "info");
-    await telegramRequest(token, "sendMessage", {
-      chat_id: chatId,
-      text: "Send <code>/help</code> to see all supported commands.",
-      parse_mode: "HTML",
-    });
-    return;
-  }
-
-  if (typeof userId === "number") {
-    const missing = await getMissingChannelsForUser(token, userId);
-    if (missing.length > 0) {
-      recordActivity(actor, `Blocked ${targetNumber} (channel join required)`, "info");
-      await sendForceJoinPrompt(token, chatId, missing, targetNumber);
-      return;
-    }
-  }
-
-  await executeBotNumberScan(token, chatId, actor, targetNumber);
+  // Private-person phone-number lookups are intentionally disabled.
+  // Keep the bot limited to safe, non-sensitive public-information commands.
+  recordActivity(actor, "Unsupported or disabled command", "info");
+  await telegramRequest(token, "sendMessage", {
+    chat_id: chatId,
+    text: "That command is unavailable. Send <code>/help</code> to see supported commands.",
+    parse_mode: "HTML",
+  });
 }
 
 async function handleCallbackQuery(token: string, query: TelegramCallbackQuery): Promise<void> {
