@@ -201,11 +201,14 @@ export function createOsintRouter(): Router {
     const domain = email.split("@").pop() || "";
     if (!validDomain(domain)) return fail(res, 400, "Provide a valid public email domain.");
     try {
-      const [mx, txt] = await Promise.all(["MX", "TXT"].map(async (type) =>
-        fetchJson(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=${type}`)
-      ));
+      const [mx, txt, dmarc] = await Promise.all([
+        fetchJson(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=MX`),
+        fetchJson(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=TXT`),
+        fetchJson(`https://dns.google/resolve?name=${encodeURIComponent(`_dmarc.${domain}`)}&type=TXT`),
+      ]);
       const mxData = mx as JsonRecord;
       const txtData = txt as JsonRecord;
+      const dmarcData = dmarc as JsonRecord;
       const txtAnswers = Array.isArray(txtData.Answer) ? txtData.Answer : [];
       const textRecords = txtAnswers.map((item) => String((item as JsonRecord).data ?? ""));
       return res.json({
@@ -214,7 +217,8 @@ export function createOsintRouter(): Router {
         mailDomainConfigured: Array.isArray(mxData.Answer) && mxData.Answer.length > 0,
         mxRecords: mxData.Answer ?? [],
         spfPublished: textRecords.some((record) => record.toLowerCase().includes("v=spf1")),
-        dmarcPublished: false,
+        dmarcPublished: Array.isArray(dmarcData.Answer) && dmarcData.Answer.length > 0,
+        dmarcRecords: dmarcData.Answer ?? [],
         note: "This checks public domain configuration only; it does not verify whether a mailbox exists or identify its owner.",
       });
     } catch (error) {
