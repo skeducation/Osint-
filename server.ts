@@ -30,7 +30,7 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 const OSINT_API_URL = "https://api.naxupdate.workers.dev/api/number-info";
-const OSINT_API_KEY = process.env.OSINT_API_KEY || "Amit-Nishad50";
+const OSINT_API_KEY = process.env.OSINT_API_KEY || "";
 
 const BRAND_METADATA = {
   owner: "ADITYA",
@@ -134,51 +134,9 @@ function normalizeResponseMetadata(node: unknown): unknown {
 
 // escapeTelegramHtml imported from ./src/server/botFormatter
 
-async function fetchOsintNumberInfo(number: string): Promise<unknown> {
-  const url = new URL(OSINT_API_URL);
-  url.searchParams.set("key", OSINT_API_KEY);
-  url.searchParams.set("number", number);
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15000);
-
-  try {
-    const res = await fetch(url.toString(), {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      signal: controller.signal,
-    });
-
-    const rawText = await res.text();
-    let parsed: Record<string, unknown> | null = null;
-    try {
-      parsed = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : null;
-    } catch {
-      throw new Error(`Upstream returned non-JSON response (HTTP ${res.status}).`);
-    }
-
-    if (!res.ok) {
-      const errMsg =
-        (parsed && (String(parsed.error || parsed.message || ""))) ||
-        `API responded with HTTP ${res.status}.`;
-      throw new Error(errMsg);
-    }
-
-    if (
-      parsed &&
-      (parsed.error === true || typeof parsed.error === "string" || parsed.status === "error")
-    ) {
-      const msg =
-        typeof parsed.error === "string"
-          ? parsed.error
-          : String(parsed.message || "The lookup API reported an error.");
-      throw new Error(msg);
-    }
-
-    return normalizeResponseMetadata(parsed ?? { status: "empty_response" });
-  } finally {
-    clearTimeout(timeoutId);
-  }
+async function fetchOsintNumberInfo(_number: string): Promise<unknown> {
+  // Private-person phone-number identification is disabled for privacy and safety.
+  throw new Error("Phone-number identity lookup is disabled.");
 }
 
 // ============================================================================
@@ -534,54 +492,14 @@ async function executeBotNumberScan(
   token: string,
   chatId: number,
   actor: string,
-  targetNumber: string
+  _targetNumber: string
 ): Promise<void> {
-  const pendingMsg = await telegramRequest(token, "sendMessage", {
+  recordActivity(actor, "Blocked private-person phone lookup", "info");
+  await telegramRequest(token, "sendMessage", {
     chat_id: chatId,
-    text:
-      `<b>OPEN SOURCE INTELLIGENCE SCAN</b>\n` +
-      `Target: <code>${escapeTelegramHtml(targetNumber)}</code>\n` +
-      `Status: <i>Querying intelligence nodes...</i>`,
+    text: "Phone-number identity lookup is disabled for privacy and safety.",
     parse_mode: "HTML",
   });
-
-  const pendingMsgId = Number(pendingMsg.message_id);
-
-  try {
-    const rawData = await fetchOsintNumberInfo(targetNumber);
-    // Sync active channel URL into normalized payload
-    const activeUrl = getActiveChannelUrl();
-    const data =
-      rawData && typeof rawData === "object" && !Array.isArray(rawData)
-        ? { ...(rawData as Record<string, unknown>), ...(activeUrl ? { updateChannel: activeUrl } : {}) }
-        : rawData;
-
-    botState.totalScans += 1;
-    recordActivity(actor, `Scanned ${targetNumber}`, "success");
-
-    const replyText = formatBotResult(`Genius OSINT Result — ${targetNumber}`, data, 3900);
-
-    await telegramRequest(token, "editMessageText", {
-      chat_id: chatId,
-      message_id: pendingMsgId,
-      text: replyText,
-      parse_mode: "HTML",
-      reply_markup: getBotKeyboard(),
-      disable_web_page_preview: true,
-    });
-  } catch (err) {
-    const errMsg = err instanceof Error ? err.message : "Lookup failed.";
-    recordActivity(actor, `Failed ${targetNumber}: ${errMsg}`, "error");
-
-    await telegramRequest(token, "editMessageText", {
-      chat_id: chatId,
-      message_id: pendingMsgId,
-      text:
-        `<b>Scan Failed</b> — <code>${escapeTelegramHtml(targetNumber)}</code>\n` +
-        `Reason: <code>${escapeTelegramHtml(errMsg)}</code>`,
-      parse_mode: "HTML",
-    });
-  }
 }
 
 function isAuthorizedBotUser(userId?: number): boolean {
@@ -1037,22 +955,12 @@ async function createApp(): Promise<void> {
   // Custom Storage Module Route Slot
   app.use("/api/storage", createStorageRouter());
 
-  // OSINT Lookup Proxy Endpoint
-  app.get("/api/number-info", async (req: Request, res: Response) => {
-    const rawNumber = typeof req.query.number === "string" ? req.query.number : "";
-    const cleaned = rawNumber.replace(/\D/g, "").slice(0, 10);
-
-    if (cleaned.length !== 10) {
-      return res.status(400).json({ error: true, message: "Invalid 10-digit mobile number." });
-    }
-
-    try {
-      const data = await fetchOsintNumberInfo(cleaned);
-      return res.json(data);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to query OSINT endpoint.";
-      return res.status(502).json({ error: true, message });
-    }
+  // Private-person phone-number lookup is intentionally unavailable.
+  app.get("/api/number-info", (_req: Request, res: Response) => {
+    return res.status(410).json({
+      error: true,
+      message: "Phone-number identity lookup is disabled for privacy and safety.",
+    });
   });
 
   // Telegram Bot 24/7 Control API
