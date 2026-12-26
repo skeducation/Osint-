@@ -226,11 +226,13 @@ const botState: BotState = {
   lastError: null,
   offset: 0,
   abortController: null,
-  channels:
-    savedSettings && savedSettings.channels.length > 0
-      ? savedSettings.channels
-      : [...DEFAULT_CHANNELS],
-  requireChannelJoin: savedSettings?.requireChannelJoin ?? false,
+  // Always retain the required default channels, including HIMAPPS, alongside
+  // any additional channels configured in the admin panel.
+  channels: sanitizeChannelList([
+    ...DEFAULT_CHANNELS,
+    ...(savedSettings?.channels ?? []),
+  ]),
+  requireChannelJoin: true,
   adminUserIds: mergedInitialAdmins,
   existingCommands: [],
   disconnected: savedSettings?.disconnected ?? false,
